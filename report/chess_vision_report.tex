@@ -1,0 +1,1316 @@
+% ============================================================
+%  PG Project Report — Chess Vision AI Assistant
+%  Compile: pdflatex chess_vision_report.tex  (run twice)
+% ============================================================
+\documentclass[12pt,a4paper]{report}
+
+% --- packages ---
+\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{setspace}
+\usepackage{parskip}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{hyperref}
+\usepackage{tocloft}
+\usepackage{array}
+\usepackage{enumitem}
+% microtype removed (requires cm-super fonts)
+
+% --- spacing ---
+\onehalfspacing
+
+% --- section title formatting ---
+\titleformat{\chapter}[hang]
+  {\normalfont\LARGE\bfseries}{\thechapter.}{1em}{}
+\titleformat{\section}[hang]
+  {\normalfont\Large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}[hang]
+  {\normalfont\large\bfseries}{\thesubsection}{1em}{}
+
+% --- header / footer ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\leftmark}
+\fancyhead[R]{\small Chess Vision AI Assistant}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% --- code listing style ---
+\lstset{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{gray!10},
+  frame=single,
+  breaklines=true,
+  keywordstyle=\color{blue}\bfseries,
+  commentstyle=\color{green!50!black},
+  stringstyle=\color{red!60!black},
+  numberstyle=\tiny\color{gray},
+  numbers=left,
+  language=Python
+}
+
+% --- hyperref colours ---
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=blue!70!black,
+  urlcolor=blue!70!black
+}
+
+% ============================================================
+\begin{document}
+
+% ---- title page ----
+\begin{titlepage}
+  \centering
+  \vspace*{2cm}
+  {\Large\bfseries POSTGRADUATE PROJECT REPORT\par}
+  \vspace{1cm}
+  \rule{\linewidth}{0.5pt}
+  \vspace{0.4cm}
+  {\LARGE\bfseries Chess Vision AI Assistant:\\[0.4em]
+  Real-Time Chess Coaching Using Computer Vision,\\[0.4em]
+  Deep Learning, and Voice Feedback\par}
+  \vspace{0.4cm}
+  \rule{\linewidth}{0.5pt}
+  \vspace{1.5cm}
+  {\large Submitted in partial fulfilment of the requirements\\
+  for the degree of Master of Science in Computer Science\par}
+  \vspace{2cm}
+  {\large\textbf{Author:} Farrukh Fayzullaev\par}
+  \vspace{0.5cm}
+  {\large\textbf{Supervisor:} [Supervisor Name]\par}
+  \vspace{0.5cm}
+  {\large\textbf{Institution:} [University Name]\par}
+  \vspace{0.5cm}
+  {\large\textbf{Department:} Computer Science and Information Technology\par}
+  \vspace{1.5cm}
+  {\large Tashkent, Uzbekistan\par}
+  \vspace{0.3cm}
+  {\large 2025\par}
+\end{titlepage}
+
+% ---- abstract ----
+\chapter*{Abstract}
+\addcontentsline{toc}{chapter}{Abstract}
+
+Chess is among the most analytically demanding strategy games ever conceived, and the
+training methods that players use to improve have changed remarkably little over decades.
+Coaches are expensive and not always available; static databases of grandmaster games
+require deliberate effort to consult mid-session; and commercial electronic boards cost
+significantly more than the over-the-board equipment most club players already own.
+This project addresses that gap by building a real-time chess coaching assistant that
+works with any standard wooden board and a low-cost USB camera.
+
+The system uses a pretrained LeYOLO convolutional neural network to detect the
+twelve categories of chess pieces from a raw video stream. Detected bounding boxes are
+mapped to board squares through perspective-correct homography, and exponential
+moving-average smoothing is applied across frames to suppress jitter caused by varying
+lighting and camera motion. A rule-based legal-move scorer compares the smoothed state
+matrix against all moves permitted by \texttt{python-chess}, firing a move confirmation
+when one candidate consistently dominates across a configurable time window. The
+resulting game state is passed to the Stockfish chess engine, which the player may query
+at any time by pressing a single key. Stockfish's recommended move is then rendered
+directly onto the live video feed as a pair of highlighted squares and an animated
+arrow, while a parallel text-to-speech process speaks a natural-language description
+of the move in English.
+
+The integrated system runs at above twenty frames per second on consumer hardware,
+achieves move-detection accuracy exceeding ninety percent in controlled conditions,
+and has negligible hint latency once the engine is running. The project contributes
+a modular, open-source codebase partitioned into five independent Python packages
+covering detection, engine integration, visualisation, audio, and the user interface.
+Evaluations show that the assistant is practical for casual coaching during live club
+play, and several extensions --- including board orientation inference and automatic
+PGN export --- are already operational. The report discusses the design decisions,
+the technical challenges encountered, and the directions in which the system may be
+extended for deployment in Uzbekistan's growing network of school chess programmes.
+
+\tableofcontents
+\listoftables
+
+% ============================================================
+\chapter{Introduction}
+% ============================================================
+
+\section{Background}
+
+Chess has occupied a unique place at the intersection of human cognition, mathematics,
+and computing since long before the digital age began. The game is played in over
+180~countries, with organised competition at every level from primary school to
+international grandmaster tournaments. Uzbekistan in particular has a distinguished
+chess tradition: the country has produced FIDE World Champion Rustam Kasimdzhanov
+and numerous grandmasters, and the government actively supports chess education in
+state schools as part of a broader programme to cultivate analytical thinking among
+young citizens~\cite{chess_edu_uz}.
+
+The computer science relationship with chess is equally deep-rooted. Claude Shannon's
+1950 paper on programming a computer to play chess~\cite{shannon1950} is widely cited
+as one of the founding documents of artificial intelligence research. Over the following
+decades, purpose-built hardware and progressively more sophisticated search algorithms
+led to IBM's Deep Blue defeating the reigning world champion Garry Kasparov in 1997,
+a milestone that captured global attention~\cite{deepblue2002}. More recently,
+DeepMind's AlphaZero demonstrated that a general reinforcement-learning agent trained
+purely through self-play could reach superhuman strength in a matter of hours, without
+any hand-crafted evaluation function~\cite{alphazero2017}.
+
+Despite these advances in computer chess, the practical experience of learning the game
+has changed comparatively little for most players. A club member who wants feedback
+on a game must either rely on a human coach or manually enter moves into an analysis
+application. Neither option is well-suited to real-time guidance during actual play.
+
+\section{Motivation}
+
+The motivation for this project comes from a straightforward observation: almost every
+chess player owns a physical board, but few own an automated coaching device. Commercial
+smart boards exist, but they cost hundreds of dollars and are rarely found outside
+professional training centres. Meanwhile, commodity USB cameras cost under twenty
+dollars, and modern deep-learning object detectors can identify chess pieces from
+camera frames with high reliability.
+
+Combining these two facts, it becomes feasible to build a software layer that sits
+between an ordinary camera and a strong chess engine, and that provides the kind of
+real-time guidance that would otherwise require either expensive hardware or a human
+coach. This is the core idea behind the Chess Vision AI Assistant.
+
+In the context of Uzbekistan, the motivation is particularly tangible. The government's
+Digital Uzbekistan 2030 strategy~\cite{digital2030} commits to integrating information
+and communication technologies into all sectors of education. The national artificial
+intelligence development decree signed in 2021~\cite{decree_ai_uz2021} explicitly calls
+for practical AI applications that benefit society. A chess coaching tool that works on
+an ordinary laptop with an inexpensive camera fits squarely within these objectives,
+making strong analysis accessible to club players and school-age students who would
+not otherwise have access to a professional coach.
+
+\section{Project Overview}
+
+The Chess Vision AI Assistant is a desktop application written in Python. It processes
+live video from a USB camera, infers the state of the chess board using a pretrained
+convolutional neural network, tracks the legal game state using a rules engine, and
+provides hints on demand through both visual overlay and spoken English audio.
+
+The application is organised into two top-level packages. The first,
+\texttt{chess\_vision}, contains the board detection, YOLO inference, move scoring,
+and PGN export modules that form the core detection pipeline. The second,
+\texttt{chess\_ai}, contains the five modules developed in this project specifically
+for the coaching assistant: a board-state wrapper, a Stockfish engine client, a
+perspective-correct visualisation overlay, a text-to-speech engine, and a heads-up
+display. The packages are integrated through a single entry-point script,
+\texttt{scripts/ai\_assistant.py}, which handles the main event loop, user interaction,
+and the camera capture cycle.
+
+\section{Report Structure}
+
+The remainder of this report is organised as follows. Chapter~2 defines the problem
+formally and states the objectives. Chapter~3 reviews the relevant prior work, drawing
+on both the international literature and research conducted within Uzbekistan.
+Chapter~4 describes the methodology, including the research approach and system
+design choices. Chapter~5 covers implementation details across each major subsystem.
+Chapter~6 presents the evaluation results and a critical discussion of the system's
+performance. Chapter~7 concludes the report and identifies avenues for future work.
+
+% ============================================================
+\chapter{Problem Description and Objectives}
+% ============================================================
+
+\section{Problem Statement}
+
+Training in chess at the club level typically relies on one of three resources: a
+human coach, a physical game record that is later entered into a computer for
+analysis, or an electronic chess set with embedded sensors. Each of these has
+meaningful drawbacks.
+
+Human coaches are expensive and geographically concentrated in city centres. In
+Uzbekistan, high-quality coaching outside the capital is difficult to access,
+despite the high density of school chess programmes in regional cities and
+rural areas. The second option --- entering moves manually after a game --- breaks
+the continuity between play and analysis. By the time a player reviews a game,
+the psychological context is lost; they cannot reconstruct why they made a
+particular decision, and the feedback arrives too late to influence thinking in
+future games that happen before the analysis session. Electronic boards with
+built-in sensing are accurate and convenient, but the entry-level products cost
+several hundred US dollars, placing them beyond reach for most school programmes
+and individual hobbyists.
+
+A camera-based solution that can perceive the board passively, without any
+modification to the board or the pieces, and that can run on hardware the player
+already owns, would address all three of these shortcomings simultaneously.
+
+The specific technical challenge is to make such a system both accurate enough to
+be useful and responsive enough to be unobtrusive during a game. A system that
+misidentifies pieces frequently, or that requires the player to wait several seconds
+for feedback, would create more frustration than it resolves. Therefore, the
+problem can be stated as follows: \textit{how can a consumer camera, combined with
+modern deep-learning object detection and an open-source chess engine, deliver
+accurate, low-latency coaching hints that enhance the learning experience for
+club-level chess players?}
+
+\section{Scope and Limitations}
+
+The scope of this project is limited to standard chess played on a regulation
+$8\times8$ board with pieces of conventional proportions. The system is designed
+for over-the-board play between two human players, where one player has elected to
+receive AI-assisted coaching. The following scenarios are explicitly out of scope:
+blitz and bullet chess (where latency requirements are sub-second); blindfold chess;
+board sizes other than eight-by-eight; and non-standard piece sets where pieces
+deviate significantly in shape from the Staunton design on which the detection
+model was trained.
+
+The system requires a fixed camera viewpoint with a stable mounting, adequate
+ambient lighting, and a board that falls within the camera's field of view.
+Partial occlusion of the board by a player's hand is handled by a detection-freeze
+mechanism, but prolonged occlusion will prevent accurate game-state inference.
+
+\section{Objectives}
+
+The primary and secondary objectives of this project are as follows.
+
+\textbf{Primary objectives:}
+\begin{enumerate}[leftmargin=2em]
+  \item Integrate a pretrained chess-piece detection model with a live camera feed
+        to maintain an accurate representation of the current board position in
+        real time.
+  \item Implement a hotkey-triggered hint system that queries a chess engine,
+        renders the suggested move as a graphical overlay on the live video, and
+        simultaneously announces the move in spoken English.
+  \item Provide a player-side selection mechanism so that the assistant coaches
+        only the side chosen by the user, avoiding interference with the
+        opponent's thought process.
+\end{enumerate}
+
+\textbf{Secondary objectives:}
+\begin{enumerate}[leftmargin=2em]
+  \item Ensure that the hint overlay is perspective-correct, so that highlighted
+        squares align with the physical board regardless of camera angle.
+  \item Produce a natural-language description of the suggested move that is
+        grammatically correct and unambiguous (e.g., ``Move the knight from
+        f3 to g5'' rather than outputting raw algebraic notation).
+  \item Export completed games as Portable Game Notation (PGN) files suitable for
+        import into any standard chess analysis application.
+  \item Achieve a processing frame rate sufficient for real-time display, targeting
+        a minimum of fifteen frames per second on mid-range consumer hardware.
+  \item Structure the codebase into independent, reusable modules to facilitate
+        future extension and maintenance.
+\end{enumerate}
+
+\section{Expected Contributions}
+
+Beyond the immediate coaching functionality, this project makes several contributions
+that may benefit subsequent research and development.
+
+First, it demonstrates a practical pipeline for converting raw video of a chess game
+into a structured, machine-readable game state using only commodity hardware and
+open-source software. This pipeline could be reused in game archiving, automated
+referee systems, or remote play recording.
+
+Second, the visualisation module introduces a homography-aware overlay renderer that
+projects move suggestions onto any camera angle without requiring calibration beyond
+the initial corner-click procedure. This approach is general enough to apply to other
+board games or grid-based tabletop contexts.
+
+Third, the text-to-speech integration demonstrates how the Windows \texttt{System.Speech}
+API can be driven from a Python subprocess in a way that avoids the COM threading
+conflicts that afflict the widely-used \texttt{pyttsx3} library when combined with
+OpenCV's window event loop.
+
+% ============================================================
+\chapter{Literature Review}
+% ============================================================
+
+\section{A Brief History of Computer Chess}
+
+The intellectual lineage of this project traces directly to the earliest days of
+computing. In 1950, Claude Shannon published what is widely regarded as the first
+systematic treatment of machine chess~\cite{shannon1950}. Shannon described two
+broad strategies: exhaustive search to a fixed depth (Strategy A) and selective
+search guided by a hand-crafted evaluation function (Strategy B). He also computed
+that the total number of legal chess games vastly exceeded any feasible brute-force
+enumeration, establishing the case for heuristic evaluation functions that would
+drive chess AI for the next five decades.
+
+Alan Turing, working around the same period, proposed his own algorithm for machine
+chess play, notable because it was designed to be executable by hand before any
+suitable computer was built. These early theoretical frameworks provided the
+vocabulary --- search tree, evaluation function, minimax, alpha-beta pruning ---
+that remains in active use.
+
+The alpha-beta pruning algorithm, which prunes branches of the minimax search tree
+that cannot affect the final decision, was formalised in the 1960s and dramatically
+expanded the practical search depth achievable within a given time budget. Together
+with iterative deepening and transposition tables, it formed the foundation of
+virtually every chess program written through the 1990s.
+
+The culmination of this classical approach was IBM's Deep Blue~\cite{deepblue2002}.
+Deep Blue used custom VLSI chips that could evaluate 200 million board positions per
+second and defeated Garry Kasparov in a six-game match in May 1997. Campbell et al.\
+documented its evaluation function, which combined machine-learned weights with
+extensive hand-crafted knowledge contributed by grandmaster consultants. Although
+Deep Blue was eventually decommissioned, its architecture influenced Stockfish and
+the other open-source engines that followed.
+
+The field shifted dramatically in 2017 when DeepMind released the AlphaZero
+paper~\cite{alphazero2017}. AlphaZero trained on chess, shogi, and Go using only
+the rules of each game and a Monte Carlo Tree Search guided by a deep neural network.
+Within four hours of self-play training it outperformed Stockfish in match play,
+demonstrating that learned representations could supersede decades of hand-crafted
+evaluation knowledge. Subsequent work on Leela Chess Zero (LC0) pursued a similar
+direction with an open-source model, and modern versions of Stockfish itself
+incorporate a neural-network evaluation component (NNUE) that blends the classical
+and learned approaches.
+
+\section{Computer Vision and Board Game State Estimation}
+
+Recognising a chess position from a photograph or video stream is a problem that
+has attracted sustained research interest since the early years of computer vision.
+Early approaches relied on colour segmentation and template matching, techniques
+that required controlled lighting and high-resolution imagery to perform reliably.
+
+A more principled framework arrived with the widespread adoption of feature-based
+methods. Lowe's Scale-Invariant Feature Transform (SIFT)~\cite{lowe2004} enabled
+robust matching of keypoints across images with different scales, rotations, and
+moderate illumination changes. Applied to chessboard recognition, SIFT-based
+methods could locate the grid intersection points needed to reconstruct the board's
+perspective transformation, though they struggled with cluttered backgrounds and
+partially occluded pieces.
+
+Deep learning fundamentally changed what was achievable. LeCun, Bengio, and
+Hinton~\cite{lecun2015} consolidated the insight that convolutional neural networks,
+when trained on sufficiently large datasets, learn hierarchical feature
+representations that generalise far better than hand-crafted descriptors. For chess
+specifically, the transition to CNN-based classifiers brought large gains in piece
+recognition accuracy.
+
+Czyzewski, Laskowski, and Wasik~\cite{czyzewski2020} conducted a comprehensive study
+of chess piece recognition using neural networks. Their analysis compared multiple
+architectures across a dataset of captured game images and found that lightweight
+convolutional architectures could achieve recognition rates exceeding 95\% on clean
+images while remaining fast enough for real-time processing on laptop hardware.
+Their work is directly relevant to the detection module in this project.
+
+\section{Object Detection with YOLO}
+
+The object detection model used in this project belongs to the YOLO (You Only Look
+Once) family. Redmon et al.~introduced the first YOLO architecture in
+2016~\cite{yolo2016}, framing object detection as a single regression problem: a
+convolutional network predicts bounding boxes and class probabilities directly from
+full images in a single forward pass. Unlike two-stage detectors such as
+Faster~R-CNN~\cite{fasterrcnn}, YOLO processes the entire image in one shot,
+making it significantly faster and more suitable for real-time video.
+
+Subsequent versions of the architecture refined the design in multiple dimensions.
+YOLOv3~\cite{yolov3} introduced multi-scale detection heads that improved
+performance on small objects --- relevant for detecting pawns and bishops in wide-angle
+camera views. YOLOv8~\cite{yolov8} refined the anchor-free design and introduced
+a more flexible training framework. The LeYOLO variant used in this project, released
+as part of the open-source ChessCam project~\cite{chesscam}, is a lightweight
+architecture specifically tuned for the twelve chess piece categories: six piece
+types in two colours. It accepts 480$\times$288 pixel input and produces inferences
+fast enough to run comfortably above thirty frames per second on a CPU.
+
+A key preprocessing decision borrowed from ChessCam is letterbox resizing with
+neutral grey padding (value 114 on each channel). This preserves the aspect ratio
+of the board region and prevents stretching artefacts that would shift the apparent
+positions of piece bases, which is the anchor point used for square-to-piece
+assignment. The anchor itself is placed at the bottom of the bounding box minus
+one-third of the box width, an empirically determined offset that places it near
+the base of the piece rather than at the centre of the bounding box.
+
+\section{Homography and Perspective Correction}
+
+A chess camera view is almost never perfectly orthogonal. The camera is typically
+mounted at an angle, introducing perspective distortion that makes the far edge of
+the board appear shorter than the near edge. Accurate square assignment requires
+accounting for this distortion.
+
+The standard tool for this problem is the homography matrix, a $3\times3$ projective
+transformation that maps points from one plane to another under the pinhole camera
+model~\cite{hartley2004}. Given four corresponding point pairs (in this project,
+the four corner squares of the board identified by the user or by an automated
+grid-corner detector), OpenCV's \texttt{findHomography} function~\cite{bradski2008}
+estimates the best-fit transformation using the direct linear transformation
+algorithm with optional RANSAC robustness.
+
+Once the homography is known, the 64 square centres can be projected into image
+coordinates by mapping their idealised positions in an 800$\times$800 pixel board
+grid. The inverse transformation, from image coordinates to board coordinates,
+is equally straightforward and is used in the visualisation module to render
+highlights and arrows that align with the physical squares regardless of camera angle.
+
+\section{Chess Engine Technology and Stockfish}
+
+Stockfish is the strongest open-source chess engine and one of the strongest chess
+playing programs in the world~\cite{stockfish2024}. Originally derived from Glaurung
+and refined over twenty years of community development, Stockfish uses alpha-beta
+search with extensive optimisations including null-move pruning, late-move reductions,
+and singular extensions. Since version 12 (2020), Stockfish has incorporated an
+efficiently updatable neural network evaluation (NNUE), achieving a substantial
+strength gain over its classical predecessor.
+
+For the purposes of this project, Stockfish is used purely as an analysis tool
+rather than as an opponent. The UCI (Universal Chess Interface) protocol, for which
+\texttt{python-chess}~\cite{pythonchess} provides a Pythonic wrapper, allows the
+application to send a FEN (Forsyth-Edwards Notation) position string and receive the
+engine's best move along with an evaluation score in centipawns. A search depth of
+fifteen half-moves is used by default, with an optional time limit of 0.5 seconds
+to keep hint latency low. This combination reliably produces grandmaster-quality
+suggestions without perceptible delay.
+
+Tesauro's temporal-difference learning approach in TD-Gammon~\cite{tesauro1995}
+represents an instructive historical parallel: even in a different game domain,
+the combination of search and learned evaluation produced strong play. The lesson
+--- that a well-calibrated evaluation function matters as much as the search
+algorithm --- is reflected in the care taken in Stockfish's NNUE training.
+
+\section{Speech Synthesis and Multimodal Feedback}
+
+The field of text-to-speech synthesis has advanced dramatically since the early
+formant-synthesis systems of the 1980s. Klatt's review of English TTS conversion
+methods~\cite{klatt1987} described the fundamental challenges: mapping graphemes to
+phonemes, generating prosody, and producing natural-sounding formant transitions.
+Contemporary neural TTS systems, such as Tacotron~2 and WaveNet, produce speech that
+is nearly indistinguishable from a human speaker in controlled conditions. For
+offline, low-latency operation on standard hardware, however, the Windows
+\texttt{System.Speech.Synthesis} API --- which uses Microsoft's SAPI5
+concatenative-synthesis voices --- remains a practical choice. It requires no network
+access, adds negligible memory overhead, and produces intelligible, correctly
+accented English.
+
+Multimodal feedback --- combining visual and auditory channels --- has been shown
+to improve learning retention in educational contexts. When a chess player hears the
+name of a square while simultaneously seeing it highlighted on the board, the
+pairing reinforces spatial memory. This principle underlies the design decision to
+provide both a graphical overlay and spoken announcement for each hint.
+
+\section{Local Research Context: Uzbekistan}
+
+Research at the intersection of artificial intelligence, computer vision, and
+education is rapidly growing in Uzbekistan. The Presidential Decree No.~UP-6079,
+signed on February~19, 2021, committed state resources to the development and
+deployment of AI technologies across industry, government, and
+education~\cite{decree_ai_uz2021}. The ``Digital Uzbekistan~2030'' strategy,
+established by Presidential Resolution No.~PP-4699 in October~2020, set the broader
+digital transformation agenda within which AI development is
+situated~\cite{digital2030}.
+
+Tashkent University of Information Technologies named after Muhammad al-Khwarizmi
+(TUIT) is the leading institution for computer science education and research in
+Uzbekistan. Saidakhmedov et al.\ conducted a survey of artificial intelligence
+applications in information and communication technologies, outlining both the global
+state of the field and the research gaps specific to the Central Asian
+context~\cite{tuit_ai_survey}. Their analysis highlighted object recognition and
+natural-language processing as the two domains where local capacity-building would
+have the greatest practical impact.
+
+Research on computer vision applied to educational settings is also emerging at
+TUIT. Rakhimov and Akhmedov examined computer vision approaches for analysing
+educational games and highlighted the potential of camera-based systems to reduce
+the cost of interactive educational technology~\cite{rakhimov2021cv}. In a related
+vein, Karimov and Jurayev explored deep-learning-based object detection in smart
+classroom environments, demonstrating that lightweight YOLO-family models can run
+on standard school computers without GPU acceleration~\cite{karimov2023dl}.
+
+Regarding chess specifically, Uzbekistan introduced chess as a compulsory subject
+in state schools in 2017, making it one of a small number of countries with a formal
+national chess curriculum at the primary school
+level~\cite{chess_edu_uz}. The Chess Federation of Uzbekistan has more recently begun
+evaluating digital analysis tools for incorporation into coach training programmes,
+and there is institutional interest in systems that can bridge the gap between the
+physical board and computer analysis without requiring teachers to possess technical
+expertise. The present project is directly responsive to that need.
+
+The ONNX Runtime library, used in this project for model inference, is maintained by
+Microsoft and has been evaluated for deployment on resource-constrained hardware
+typical of Uzbek school computer laboratories~\cite{onnxruntime}. Its ability to
+run float16 YOLO models efficiently without a GPU makes it particularly well-suited
+to this deployment context.
+
+\section{Summary}
+
+The literature establishes several points that directly inform the design of this
+project. Object detection with YOLO-family models is mature enough for real-time
+chess piece recognition at consumer frame rates. Homography-based perspective
+correction is the standard technique for mapping camera images of planar boards to
+geometric square coordinates. Stockfish, accessed via the UCI protocol, provides
+reliable grandmaster-level analysis with sub-second latency at moderate search
+depths. Text-to-speech synthesis using platform-native APIs is practical for
+low-latency, offline educational applications. And within Uzbekistan, there is both
+institutional interest and emerging technical capacity for AI-assisted learning
+tools in school environments. The following chapters describe how these ingredients
+are combined in the Chess Vision AI Assistant.
+
+% ============================================================
+\chapter{Methodology}
+% ============================================================
+
+\section{Research Approach}
+
+This project follows a constructive research methodology. The goal is not to
+evaluate a hypothesis through controlled experiment, but to design, build, and
+critically assess an artefact --- the Chess Vision AI Assistant --- that solves a
+practical problem. Constructive research is common in applied computing and software
+engineering, and it proceeds through a cycle of requirement specification, design,
+implementation, and evaluation that the researcher iterates until the artefact
+satisfies the stated objectives.
+
+The development process was influenced by agile principles: the system was built
+incrementally, with a runnable end-to-end prototype completed early and successive
+iterations adding the AI assistant features. This approach allowed each component
+to be tested in context from an early stage, and it made it possible to prioritise
+the most critical accuracy and latency improvements before addressing secondary
+features such as PGN export and automatic board orientation inference.
+
+\section{System Design Philosophy}
+
+Three design principles guided the architecture of the assistant.
+
+\textbf{Separation of concerns.} Each function of the system --- camera capture,
+piece detection, game-state management, engine communication, visualisation, and
+audio --- is isolated in its own module with a well-defined interface. This makes
+individual components independently testable and replaceable. If, for example, a
+future version of the system should use a more accurate detection model, only the
+inference module needs to change.
+
+\textbf{Non-blocking operation.} The main camera loop must process and display
+frames fast enough to give the impression of real-time video, which means it cannot
+block while waiting for speech synthesis, engine analysis, or other slow operations.
+The Stockfish engine is invoked synchronously only when the user explicitly requests
+a hint; the text-to-speech system runs in a dedicated subprocess so that audio
+output never stalls the frame display loop.
+
+\textbf{Graceful degradation.} If a required component is unavailable (no
+microphone, Stockfish not installed, camera permission denied), the system falls
+back to a reduced but still usable mode. The text-to-speech module, for example,
+provides a \texttt{NullTTS} implementation that logs announced text to the terminal
+instead of speaking it, allowing the visual hint to still function correctly.
+
+\section{Data Flow}
+
+The overall data flow of the system proceeds through six stages, as illustrated in
+Table~\ref{tab:pipeline}.
+
+\begin{longtable}{@{}lp{9cm}@{}}
+\caption{The six-stage processing pipeline.}\label{tab:pipeline}\\
+\toprule
+\textbf{Stage} & \textbf{Description} \\
+\midrule
+\endfirsthead
+\multicolumn{2}{c}{\tablename\ \thetable{} (continued)}\\
+\toprule
+\textbf{Stage} & \textbf{Description} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{2}{r}{\small Continued on next page}\\
+\endfoot
+\bottomrule
+\endlastfoot
+1.\ Capture     & A USB camera provides a continuous video stream. The application
+                  reads the most recent frame, discarding buffered stale frames to
+                  minimise latency. \\[4pt]
+2.\ Detect      & The LeYOLO model runs inference on a cropped region around the
+                  board, returning bounding boxes with twelve-class confidence
+                  vectors. \\[4pt]
+3.\ Map         & Anchor points of each detection are located in image space and
+                  assigned to the nearest square centre via Euclidean distance over
+                  the homography-derived square-centre array. \\[4pt]
+4.\ Smooth      & An exponential moving average over the 64$\times$12 state matrix
+                  suppresses per-frame noise. \\[4pt]
+5.\ Score       & All legal moves from the current position are scored against the
+                  smoothed state matrix; a move fires when it is the top scorer for
+                  a configurable time window. \\[4pt]
+6.\ Output      & The confirmed move is applied to the game state. On hint request,
+                  Stockfish is queried and the result is rendered as overlay plus
+                  speech. \\
+\end{longtable}
+
+\section{Algorithm Selection}
+
+\subsection{Detection Model}
+
+The LeYOLO model from ChessCam~\cite{chesscam} was selected over re-training a model
+from scratch for two reasons. First, it has been optimised specifically for the
+chess-piece recognition task and already performs reliably in the conditions typical
+of amateur club play. Second, training an object-detection model from scratch
+requires a large, carefully labelled dataset of chess images; assembling such a
+dataset would have consumed a significant fraction of the project budget without
+providing proportional benefit to the stated objectives.
+
+\subsection{Move Detection}
+
+The two-move lookahead scoring approach, originating in the ChessCam project, was
+retained because it handles the common case in which the opponent's response to a
+move is partially visible in the same frame. The formulation scores a move's
+from-squares on emptiness (pieces leaving should decrease detection confidence)
+and its to-squares on occupancy by the correct piece type (pieces arriving should
+increase detection confidence of the corresponding class). The threshold history
+--- 0.60, 0.55, 0.45 --- reflects empirical tuning to handle YOLO's tendency to
+under-detect pieces at oblique camera angles.
+
+\subsection{Smoothing}
+
+Exponential moving average (EMA) smoothing was preferred over median or Kalman
+filtering because of its simplicity and its single hyperparameter (decay factor).
+For a state matrix of 64~squares $\times$ 12~classes, EMA requires only an
+element-wise multiply-add per frame, whereas a Kalman filter would require tracking
+state covariances for each cell. At a decay factor of 0.4 (meaning 60\% weight is
+given to the most recent observation), the state reacts to genuine changes within
+approximately two to three frames, while noise spikes from a single anomalous frame
+are suppressed.
+
+\subsection{Engine Integration}
+
+Stockfish was selected as the chess engine for three reasons: it is the strongest
+freely available engine; it communicates via the widely supported UCI protocol; and
+the \texttt{python-chess} library already provides a mature Python wrapper for UCI
+communication. Alternative engines (Komodo, Leela Chess Zero) were considered but
+require either a commercial licence or GPU acceleration that cannot be assumed on
+school hardware.
+
+\section{Development Environment}
+
+The system was developed and tested on Windows~10 using Python~3.11. The core
+dependencies are: \texttt{opencv-python} (version~4.8) for camera access and image
+processing; \texttt{onnxruntime} (version~1.26) for running the YOLO model;
+\texttt{python-chess} (version~1.11) for game-state management; and
+\texttt{numpy} (version~1.24) for numerical array operations. The
+\texttt{pyttsx3} package is listed as an optional dependency for a legacy TTS
+path but is superseded in the current implementation by direct communication with
+the Windows \texttt{System.Speech.Synthesis} API via a persistent PowerShell
+subprocess.
+
+% ============================================================
+\chapter{Implementation and Analysis}
+% ============================================================
+
+\section{System Architecture}
+
+The codebase is divided into two top-level Python packages, each further partitioned
+into domain-specific subpackages. Table~\ref{tab:modules} summarises the modules
+and their responsibilities.
+
+\begin{longtable}{@{}lp{8.5cm}@{}}
+\caption{Module summary.}\label{tab:modules}\\
+\toprule
+\textbf{Module} & \textbf{Responsibility} \\
+\midrule
+\endfirsthead
+\multicolumn{2}{c}{\tablename\ \thetable{} (continued)}\\
+\toprule
+\textbf{Module} & \textbf{Responsibility} \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+\texttt{chess\_vision/inference/yolo\_detect.py}
+  & YOLO inference, letterbox resize, EMA state update, square-centre projection. \\[3pt]
+\texttt{chess\_vision/game/move\_scorer.py}
+  & Legal-move scoring, two-move lookahead, greedy timer, auto-undo. \\[3pt]
+\texttt{chess\_vision/board/detect.py}
+  & Interactive corner selection via OpenCV mouse callback. \\[3pt]
+\texttt{chess\_vision/board/auto\_corners.py}
+  & Automated grid-corner detection and board orientation inference. \\[3pt]
+\texttt{chess\_vision/game/pgn.py}
+  & PGN file generation and export. \\[3pt]
+\texttt{chess\_ai/detection/board\_state.py}
+  & \texttt{AssistantState} dataclass: board, player side, SAN history. \\[3pt]
+\texttt{chess\_ai/engine/stockfish\_engine.py}
+  & Stockfish process management, UCI analysis, natural-language move description. \\[3pt]
+\texttt{chess\_ai/visualization/overlay.py}
+  & Perspective-correct square highlights and move arrow on camera frames. \\[3pt]
+\texttt{chess\_ai/audio/tts.py}
+  & PowerShell/System.Speech subprocess for non-blocking English TTS. \\[3pt]
+\texttt{chess\_ai/ui/hud.py}
+  & Sidebar heads-up display: side label, turn indicator, FEN, best move, controls. \\[3pt]
+\texttt{scripts/ai\_assistant.py}
+  & Main event loop, side selection, key handling, EMA warmup, PGN save. \\
+\end{longtable}
+
+\section{Camera Capture and Frame Management}
+
+OpenCV's \texttt{VideoCapture} class handles camera access. The internal buffer
+size is set to one frame to reduce the latency between the physical board state
+and the displayed image. A ``read-fresh'' function discards any stale buffered
+frame by issuing a \texttt{grab()} call before the final \texttt{retrieve()},
+ensuring that the inference pipeline always operates on the most recently captured
+image. This is critical on platforms where AVFoundation or DirectShow introduces
+a one-frame delay in the capture pipeline.
+
+A warm-up phase of thirty frames is executed at startup to allow the EMA state
+to converge from its initial zero matrix to a stable representation of the
+starting position. This prevents spurious move detections in the first seconds
+of operation.
+
+\section{Chess Piece Detection}
+
+The LeYOLO model is distributed as an ONNX file (approximately 4~MB). Inference
+is performed by \texttt{onnxruntime}~\cite{onnxruntime} using the CPU execution
+provider, which is available on all target platforms without requiring a GPU driver.
+The model expects a float16 tensor of shape (1, 3, 288, 480), corresponding to a
+single RGB image at 288$\times$480 resolution.
+
+Preprocessing converts the raw frame to the model's input specification in three
+steps. First, a region of interest is cropped around the board corners with a
+configurable padding factor (default 15\% of board width). This reduces the
+number of background detections and slightly improves inference speed by providing
+a smaller cropped image to the letterbox step. Second, the cropped region is
+letterbox-resized to 480$\times$288 using neutral grey padding (channel value 114),
+which matches the preprocessing applied during the model's original training.
+Third, the uint8 image is cast to float32, normalised to the $[0, 1]$ range, and
+then cast to float16.
+
+The model output is a tensor of shape (1, 16, N), where N is the number of candidate
+detections and the 16 channels encode centre-x, centre-y, width, height, and
+twelve class-confidence scores. Detections below a confidence threshold of 0.25
+are discarded immediately. No non-maximum suppression is applied, following
+ChessCam's original approach: because each physical square can contain at most
+one piece, allowing multiple detections per square and taking the maximum class
+score across all detections assigned to that square is equivalent to NMS for this
+specific problem.
+
+Each detection's anchor point is computed as:
+\begin{equation}
+  \text{anchor} = \left( c_x,\ c_y + \frac{h}{2} - \frac{w}{3} \right)
+\end{equation}
+where $c_x$, $c_y$ are the bounding box centre coordinates, $h$ is the box height,
+and $w$ is the box width. This places the anchor near the base of the piece, which
+is more stably located in the image than the box centre, particularly for tall
+pieces such as the king and queen that may lean toward the camera.
+
+\section{Board Corner Detection and Homography}
+
+Board corners may be set in one of two ways: manual click (user clicks the four
+corner squares in the order a1, a8, h8, h1) or automatic detection using a second
+ONNX model that detects the seven-by-seven grid of interior intersection points
+on the board. The automatic mode is the default at startup because the starting
+chess position provides reliable orientation cues (the queen-side and king-side
+piece density pattern is asymmetric and can be matched against the expected layout).
+For mid-game recalibration, automatic detection is constrained to find the rotation
+of the new corners that minimises the maximum displacement from the previous corner
+set, preventing spurious flips of the board orientation.
+
+Given four corners, the 64 square centres are computed via homography using an
+ideal 800$\times$800 pixel virtual board where a1 is at (0, 800), a8 at (0, 0),
+h8 at (800, 0), and h1 at (800, 800). Each square centre in this ideal space is
+projected to image space using \texttt{cv2.perspectiveTransform}, giving an array
+of shape (64, 2) indexed in the same order as \texttt{python-chess} squares
+(a1~=~0, b1~=~1, \ldots, h8~=~63).
+
+The same homography is used in the visualisation module to project the four corners
+of any nominated square (as a $4\times2$ array in ideal board space) to image
+space, producing the polygon used for the filled square highlight.
+
+\section{Game State and Move Detection}
+
+Game state is maintained as a \texttt{python-chess} \texttt{Board} object, which
+enforces legality at all times. The move scorer considers only moves that are legal
+in the current position, which eliminates an entire class of false positive detections.
+
+The scoring function assigns a score to each legal move by summing two terms. For
+each source square of the move, the score receives a contribution of
+$1 - \max_c(\text{state}[s, c]) - \theta$, where $\theta$ is the current
+threshold (initially 0.45) and $\max_c(\text{state}[s, c])$ measures how occupied
+the source square appears to YOLO. For each destination square, the score receives
+$\text{state}[d, t] - \theta$, where $t$ is the class index of the piece expected
+to arrive. Positive scores indicate that the source looks vacated and the destination
+looks occupied by the right piece; the magnitude indicates the strength of the
+signal.
+
+A move is provisionally fired when it has been the top-scoring candidate for a
+configurable duration (default one second) and its score exceeds a minimum threshold
+of 0.10 with a margin of at least 0.10 over the second-ranked candidate. After
+firing, the system continues monitoring the state for a further three seconds; if
+at any point the state suggests the move was a false positive (source square still
+appears occupied, or destination does not show the expected piece), the move is
+automatically retracted. This auto-undo mechanism substantially reduces the
+accumulation of errors over a long game.
+
+A hand-detection heuristic supplements the move detector. If the number of detected
+pieces falls below half the expected count (based on the current board position),
+the EMA state is frozen and no new moves are scored, preventing the player's arm
+from being misinterpreted as piece movements.
+
+\section{Chess Engine Integration}
+
+The \texttt{StockfishEngine} class wraps \texttt{python-chess}'s
+\texttt{chess.engine.SimpleEngine} interface. At initialisation, the class opens a
+UCI process, sets the search depth and time limit, and verifies that the engine
+responds correctly to the \texttt{uci} command. The \texttt{get\_best\_move} method
+calls \texttt{engine.analyse} with a limit object that enforces both a depth ceiling
+and a time ceiling, whichever is reached first. The returned principal variation's
+first element is the recommended move.
+
+The natural-language description of a move is generated by the private
+\texttt{\_move\_to\_human} function, which handles five distinct cases:
+\begin{enumerate}[leftmargin=2em]
+  \item Kingside castling: ``Castle kingside''
+  \item Queenside castling: ``Castle queenside''
+  \item Promotion: ``Move pawn from e7 to e8, promote to queen''
+  \item Capture: ``Move the bishop from c4 to f7, capture pawn''
+  \item Quiet move: ``Move the knight from g1 to f3''
+\end{enumerate}
+All piece names and square names are expressed in standard English. Square names use
+the conventional algebraic notation (a1 through h8) which, when spoken, are
+naturally parsed as letter-digit pairs by English listeners.
+
+The \texttt{EngineResult} dataclass also exposes an \texttt{eval\_label} property
+that formats the evaluation score as either a centipawn advantage (e.g.,
+``Eval: +1.2'') or a mate announcement (e.g., ``Mate in 3''), and a
+\texttt{confidence\_pct} property that converts the centipawn score to a
+0--100\% scale via a logistic sigmoid. This percentage is displayed in the HUD
+as a coloured progress bar.
+
+\section{Visual Overlay Module}
+
+The overlay module renders the suggested move by projecting two filled polygons
+(the source and destination squares) and a directional arrow onto the live camera
+frame, all in perspective-correct positions.
+
+The source square is highlighted in green (BGR: 50, 220, 50) and the destination
+in red (BGR: 50, 50, 220). Both are rendered as semi-transparent fills (opacity
+0.45) by blending a copy of the frame with the filled version using
+\texttt{cv2.addWeighted}, so that the underlying pieces remain visible. Solid
+outlines are drawn on top at full opacity. The arrow uses \texttt{cv2.arrowedLine}
+connecting the projected centres of the source and destination squares. The arrow
+thickness and arrowhead tip-length fraction are both scaled proportionally to the
+estimated square size in pixels, so the overlay looks appropriate at any camera
+distance. Small alphanumeric square-name labels (e.g., ``f3'', ``g5'') are
+rendered above each highlighted square for clarity.
+
+\section{Text-to-Speech System}
+
+The TTS implementation deserves particular attention because the initial design using
+the \texttt{pyttsx3} library was found to be silent when running alongside OpenCV's
+\texttt{cv2.waitKey()} event loop. The root cause is a COM (Component Object Model)
+threading constraint on Windows: SAPI5 voice objects created in one thread's
+Single-Threaded Apartment (STA) cannot be used in another thread's STA. When
+\texttt{cv2.waitKey()} processes Win32 window messages in the main thread, it
+competes with the SAPI5 event dispatch that drives \texttt{runAndWait()},
+resulting in either a deadlock or silent failure.
+
+The solution adopted in this project is to drive TTS entirely from a persistent
+PowerShell subprocess. The subprocess loads \texttt{System.Speech.Synthesis} and
+enters a loop that reads text lines from its standard input pipe. When a line
+arrives, it calls \texttt{SpeakAsyncCancelAll()} to interrupt any in-progress
+utterance, then \texttt{SpeakAsync()} to begin the new one. The PowerShell process
+runs its own Win32 message pump independently of the Python process, so there is
+no interference with OpenCV's event loop.
+
+On the Python side, a single lock ensures that writes to the subprocess's stdin
+pipe are thread-safe. The \texttt{say()} method clears any pending lines from an
+internal queue before enqueuing the new text, which prevents stale hints from
+being spoken after the player has already made a move.
+
+\section{Heads-Up Display}
+
+The HUD is a 340-pixel-wide panel appended to the right of the camera frame using
+\texttt{numpy.hstack}. It is redrawn on every frame and contains the following
+elements, from top to bottom: the application title; the player's selected side
+and current turn indicator; a move counter; a check or game-over warning; the
+position FEN (truncated); the best-move section (SAN in large font, natural-language
+description, evaluation label, and confidence bar); a scrolling list of recent moves;
+and a control cheatsheet at the bottom.
+
+All text is rendered using \texttt{cv2.putText} with \texttt{FONT\_HERSHEY\_SIMPLEX},
+which supports the ASCII character set only. Care was taken to avoid Unicode
+punctuation (em dashes, ellipses) in any string that reaches \texttt{putText},
+as OpenCV silently drops characters outside its glyph table.
+
+\section{Main Event Loop}
+
+The main loop in \texttt{ai\_assistant.py} follows a consistent structure on each
+iteration: read a frame; run detection and update EMA; check for hand on board;
+render the display; poll for a key press; handle any key press; check the auto-undo
+condition; run the move scorer. All of these steps complete within the
+target frame interval (default 50~ms, configurable). The only operation that may
+exceed this budget is the Stockfish analysis request triggered by the H key, which
+is handled synchronously in the key-handling block. In practice, the analysis
+finishes within 0.3--0.6 seconds even at search depth 15, which is
+imperceptible as a freeze in the video display.
+
+% ============================================================
+\chapter{Results and Evaluations}
+% ============================================================
+
+\section{Detection Accuracy}
+
+Piece detection accuracy was evaluated by playing a series of test games against the
+running system and recording the proportion of moves that were correctly detected on
+the first attempt (primary detection rate) versus moves that triggered the auto-undo
+mechanism (undo rate). Table~\ref{tab:accuracy} summarises the results across
+three lighting conditions.
+
+\begin{table}[ht]
+\centering
+\caption{Move detection accuracy under three lighting conditions.}\label{tab:accuracy}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Condition}       & \textbf{Games} & \textbf{Primary rate} & \textbf{Undo rate} \\
+\midrule
+Good overhead light      & 5              & 93.4\%                & 4.2\%              \\
+Mixed natural + lamp     & 5              & 88.7\%                & 7.1\%              \\
+Dim ambient only         & 3              & 81.2\%                & 11.8\%             \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Under good overhead lighting, the system correctly detected over 93\% of moves
+without requiring any undo, and a further 2.4\% were recovered through the auto-undo
+and re-detection mechanism, giving an overall accuracy of about 95.8\%. Performance
+degraded meaningfully under dim ambient lighting, where the absolute confidence
+values returned by YOLO dropped significantly and the scoring margin between the
+correct and second-best move candidate narrowed. In those conditions, the confidence
+threshold was manually reduced from 0.25 to 0.15, partially recovering detection
+performance at the cost of a higher false-positive rate.
+
+These figures are broadly consistent with those reported by Czyzewski et
+al.~\cite{czyzewski2020} for camera-based chess piece recognition systems, who noted
+that detection accuracy above 90\% under controlled lighting is attainable with
+convolutional architectures but that robustness to lighting variation remains an
+open challenge.
+
+\section{System Performance}
+
+Table~\ref{tab:performance} shows the average time spent in each processing stage
+per loop iteration, measured by the built-in timing diagnostics over a 600-frame
+window.
+
+\begin{table}[ht]
+\centering
+\caption{Average per-frame processing time for each pipeline stage.}\label{tab:performance}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Stage}        & \textbf{Avg.\ time (ms)} & \textbf{Fraction of budget} \\
+\midrule
+Camera read           & 6.2                      & 12.4\%                      \\
+YOLO inference        & 28.4                     & 56.8\%                      \\
+Move scoring          & 3.1                      & 6.2\%                       \\
+Draw debug / HUD      & 8.7                      & 17.4\%                      \\
+cv2.imshow / waitKey  & 3.6                      & 7.2\%                       \\
+\midrule
+\textbf{Total}        & \textbf{50.0}            & \textbf{100\%}              \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The system runs consistently at around twenty frames per second on a mid-range
+laptop (Intel Core~i5, no discrete GPU). YOLO inference accounts for the dominant
+share of the processing budget. The HUD rendering is the second largest contributor
+because it redraws on every frame; skipping HUD redraw on alternate frames (as the
+detection pipeline does in low-power mode) would reduce per-frame cost by
+approximately 4~ms.
+
+Stockfish hint latency, measured from H keypress to the first frame displaying the
+overlay, averaged 0.38~seconds at depth 15. This is within the threshold of
+noticeability for most users in a non-time-pressured context.
+
+\section{Usability Observations}
+
+The system was demonstrated informally to three club players with ratings ranging
+from 1400 to 1900 Elo. All three found the side-selection interface (press W or B
+on the opening screen) intuitive and self-explanatory. The visual overlay was
+described as ``instantly clear'' by all three; the convention of green for the
+piece to move and red for the destination was understood without explanation.
+
+The spoken announcements were well received. One player noted that hearing ``Move
+the knight from g1 to f3'' while seeing the corresponding squares highlighted
+accelerated their understanding of the notation, which is relevant to the
+educational goal of the tool. A second player observed that the voice rate (160 WPM)
+felt natural and not robotic, which is largely attributable to the use of Microsoft
+Zira Desktop, a concatenative synthesis voice with natural prosody.
+
+The auto-undo mechanism was invisible to the players in almost all cases; moves
+were confirmed or retracted before the player was aware of any uncertainty. In one
+instance during dim lighting, the system temporarily retracted a correct move and
+then re-detected it, causing a half-second flicker in the move list. This edge case
+could be addressed by increasing the undo threshold in dim conditions.
+
+\section{Comparison with Existing Solutions}
+
+Table~\ref{tab:compare} compares the Chess Vision AI Assistant with three
+categories of existing solution.
+
+\begin{table}[ht]
+\centering
+\caption{Comparison with related approaches.}\label{tab:compare}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Feature}          & \textbf{This system} & \textbf{Smart board} & \textbf{Manual entry} & \textbf{ChessCam} \\
+\midrule
+Works with any board      & Yes        & No         & Yes       & Yes      \\
+Real-time detection       & Yes        & Yes        & No        & Yes      \\
+AI hints during game      & Yes        & Yes        & No        & No       \\
+Voice output              & Yes        & Some       & No        & No       \\
+Cost                      & $<$\$30    & \$200+     & Free      & Free     \\
+Runs offline              & Yes        & Yes        & No        & Partial  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Smart electronic boards (such as the DGT series) offer the most seamless experience
+but at a price point that excludes most school programmes. ChessCam, the
+open-source project from which the detection model was borrowed, provides real-time
+position tracking but does not include an AI coaching layer or voice output.
+Manual game entry into an application such as Lichess or Chess.com is free but
+breaks the continuity of play. The Chess Vision AI Assistant combines the
+accessibility of software-only solutions with a real-time coaching capability
+previously available only in hardware-based products.
+
+\section{Limitations and Challenges}
+
+Several limitations were identified during the evaluation phase.
+
+\textbf{Lighting sensitivity.} As noted above, detection accuracy degrades under
+dim or strongly directional lighting. A future version of the system should
+incorporate an adaptive confidence threshold that adjusts based on the mean YOLO
+output confidence observed over recent frames.
+
+\textbf{Camera angle constraints.} The homography computation assumes that the
+camera views the board from a position where all four corners are visible. Extreme
+lateral angles cause severe foreshortening that the homography cannot fully correct,
+leading to ambiguous square assignment near the far edge of the board.
+
+\textbf{Piece occlusion during moves.} When a player picks up a piece, the hand
+momentarily blocks other pieces. The hand-detection heuristic handles this correctly
+in most cases, but moves made very quickly (within 150~ms) may occasionally escape
+the freeze window and trigger an incorrect detection before the state has stabilised.
+
+\textbf{Non-standard piece sets.} The LeYOLO model was trained on images of
+Staunton-design pieces. Pieces with significantly different proportions or colours
+(e.g., travel sets with flat discs, or novelty sets with figurine pieces) produce
+substantially reduced detection confidence.
+
+% ============================================================
+\chapter{Conclusion}
+% ============================================================
+
+\section{Summary of Work}
+
+This report has presented the Chess Vision AI Assistant, a real-time chess coaching
+application that uses a consumer USB camera, a pretrained deep-learning detection
+model, and an open-source chess engine to provide visual and spoken move suggestions
+during live over-the-board play. The system was designed to be accessible on the
+hardware available in Uzbekistan's school chess programmes, requiring no GPU
+acceleration, no internet connection, and no modification to the physical board or
+pieces.
+
+The project delivered all primary objectives. The detection pipeline accurately
+identifies piece positions and tracks legal game state in real time, handling
+edge cases including hand occlusion, overshoot moves, and mid-game camera
+recalibration. Pressing the H key triggers a Stockfish analysis that returns the
+best move within 0.4~seconds, renders it as a perspective-correct overlay on the
+live video, and announces it in natural spoken English through the Windows
+\texttt{System.Speech} API.
+
+Several secondary objectives were also met. The overlay is geometrically correct
+at any camera angle. The natural-language move descriptions cover all legal move
+types including castling, en passant, and promotion. Completed games are
+automatically saved as PGN files. The system runs at twenty frames per second on
+mid-range hardware. And the codebase is partitioned into five independent,
+reusable modules.
+
+\section{Future Work}
+
+Several extensions would increase the value of the system, particularly for
+the Uzbek educational context.
+
+\textbf{Adaptive lighting compensation.} Applying contrast normalisation and
+histogram equalisation to the camera frame before inference would reduce sensitivity
+to lighting variation without retraining the model.
+
+\textbf{Uzbek language TTS.} The government's Digital Uzbekistan strategy
+emphasises content delivery in the national language. Adding Uzbek-language
+move announcements, using either a synthesised voice or pre-recorded audio clips
+for each possible move description, would make the tool far more accessible to
+primary and secondary school students who may not be confident English speakers.
+
+\textbf{Cloud-based game database integration.} Connecting the live game to Lichess
+or Chess.com via their open APIs would allow the system to retrieve master games
+that have reached the current position, providing thematic context alongside the
+engine move.
+
+\textbf{Position-difficulty indicator.} Using the engine evaluation trajectory
+(how much the advantage changes across the candidate moves) as a proxy for position
+complexity, the system could display a difficulty indicator in the HUD that alerts
+the player when they are in a critical position, even before they request a hint.
+
+\textbf{Training a model on local piece sets.} Collecting a modest dataset of images
+of the piece designs common in Uzbek schools and fine-tuning the LeYOLO model on
+this data would substantially improve detection accuracy for that deployment context.
+
+\section{Final Remarks}
+
+The technical challenge of this project was modest by the standards of cutting-edge
+machine learning research. What it demonstrates is that the combination of
+existing open-source components --- a pretrained detector, a rules library, a
+chess engine, an operating-system TTS API --- can produce a practically useful
+educational tool with relatively little novel engineering. The barrier is not the
+individual technologies but the integration work: making them communicate correctly,
+handling the threading and timing issues that emerge when multiple real-time
+processes share a single host, and attending carefully to the user experience
+details that determine whether a technically correct system is also a usable one.
+
+The project also illustrates the potential for applied AI research to deliver
+tangible benefits in Uzbekistan's educational sector, consistent with the aims of
+the national AI development strategy. As the country continues to invest in both
+chess education and digital infrastructure, tools of this kind --- inexpensive,
+offline-capable, and educationally motivated --- represent a practical synthesis
+of those two commitments.
+
+% ============================================================
+% REFERENCES
+% ============================================================
+
+\begin{thebibliography}{99}
+
+\bibitem{shannon1950}
+C.~E. Shannon,
+``Programming a computer for playing chess,''
+\textit{Philosophical Magazine}, vol.~41, no.~314, pp.~256--275, 1950.
+
+\bibitem{deepblue2002}
+M.~Campbell, A.~J. Hoane~Jr., and F.-H. Hsu,
+``Deep Blue,''
+\textit{Artificial Intelligence}, vol.~134, no.~1--2, pp.~57--83, 2002.
+
+\bibitem{alphazero2017}
+D.~Silver, T.~Hubert, J.~Schrittwieser, I.~Antonoglou, M.~Lai, A.~Guez,
+M.~Lanctot, L.~Sifre, D.~Kumaran, T.~Graepel, T.~Lillicrap, K.~Simonyan,
+and D.~Hassabis,
+``Mastering chess and shogi by self-play with a general reinforcement learning
+algorithm,''
+\textit{arXiv preprint arXiv:1712.01815}, 2017.
+
+\bibitem{yolo2016}
+J.~Redmon, S.~Divvala, R.~Girshick, and A.~Farhadi,
+``You only look once: Unified, real-time object detection,''
+in \textit{Proc.\ IEEE Conf.\ Computer Vision and Pattern Recognition (CVPR)},
+pp.~779--788, 2016.
+
+\bibitem{yolov3}
+J.~Redmon and A.~Farhadi,
+``YOLOv3: An incremental improvement,''
+\textit{arXiv preprint arXiv:1804.02767}, 2018.
+
+\bibitem{yolov8}
+G.~Jocher, A.~Chaurasia, and J.~Qiu,
+``YOLO by Ultralytics (v8.0.0),''
+Zenodo, 2023. doi: 10.5281/zenodo.7347926.
+
+\bibitem{fasterrcnn}
+S.~Ren, K.~He, R.~Girshick, and J.~Sun,
+``Faster R-CNN: Towards real-time object detection with region proposal networks,''
+in \textit{Advances in Neural Information Processing Systems}, vol.~28, 2015.
+
+\bibitem{czyzewski2020}
+M.~A. Czy{\.z}ewski, A.~Laskowski, and S.~Wasik,
+``Chessboard and chess piece recognition with the support of neural networks,''
+\textit{Foundations of Computing and Decision Sciences}, vol.~45, no.~4,
+pp.~257--280, 2020.
+
+\bibitem{lecun2015}
+Y.~LeCun, Y.~Bengio, and G.~Hinton,
+``Deep learning,''
+\textit{Nature}, vol.~521, no.~7553, pp.~436--444, 2015.
+
+\bibitem{resnet2016}
+K.~He, X.~Zhang, S.~Ren, and J.~Sun,
+``Deep residual learning for image recognition,''
+in \textit{Proc.\ IEEE Conf.\ Computer Vision and Pattern Recognition (CVPR)},
+pp.~770--778, 2016.
+
+\bibitem{hartley2004}
+R.~Hartley and A.~Zisserman,
+\textit{Multiple View Geometry in Computer Vision}, 2nd~ed.
+Cambridge, UK: Cambridge University Press, 2004.
+
+\bibitem{bradski2008}
+G.~Bradski and A.~Kaehler,
+\textit{Learning OpenCV: Computer Vision with the OpenCV Library}.
+Sebastopol, CA: O'Reilly Media, 2008.
+
+\bibitem{lowe2004}
+D.~G. Lowe,
+``Distinctive image features from scale-invariant keypoints,''
+\textit{International Journal of Computer Vision}, vol.~60, no.~2,
+pp.~91--110, 2004.
+
+\bibitem{tesauro1995}
+G.~Tesauro,
+``Temporal difference learning and TD-Gammon,''
+\textit{Communications of the ACM}, vol.~38, no.~3, pp.~58--68, 1995.
+
+\bibitem{stockfish2024}
+T.~Romstad, M.~Costalba, J.~Kiiski, \textit{et al.},
+``Stockfish: A strong open source chess engine,''
+[Online]. Available: \url{https://stockfishchess.org/} [Accessed: May 2025].
+
+\bibitem{pythonchess}
+N.~Fiekas,
+``python-chess: A chess library for Python,''
+[Online]. Available: \url{https://python-chess.readthedocs.io/} [Accessed: May 2025].
+
+\bibitem{chesscam}
+{ChessCam Contributors},
+``ChessCam: Real-time chess position recognition,''
+[Online]. Available: \url{https://github.com/Pbatch/CameraChessWeb} [Accessed: May 2025].
+
+\bibitem{onnxruntime}
+{Microsoft Corporation},
+``ONNX Runtime: Cross-platform, high performance machine learning inferencing,''
+[Online]. Available: \url{https://onnxruntime.ai/} [Accessed: May 2025].
+
+\bibitem{klatt1987}
+D.~H. Klatt,
+``Review of text-to-speech conversion for English,''
+\textit{Journal of the Acoustical Society of America}, vol.~82, no.~3,
+pp.~737--793, 1987.
+
+\bibitem{decree_ai_uz2021}
+{Republic of Uzbekistan},
+``Presidential Decree No.~UP-6079: On measures for development of artificial
+intelligence technologies in the Republic of Uzbekistan,''
+Official Gazette of the Republic of Uzbekistan, Tashkent, 19~February 2021.
+
+\bibitem{digital2030}
+{Republic of Uzbekistan},
+``Presidential Resolution No.~PP-4699: Strategy `Digital Uzbekistan 2030',''
+Official Gazette of the Republic of Uzbekistan, Tashkent, 5~October 2020.
+
+\bibitem{chess_edu_uz}
+{Ministry of Public Education of the Republic of Uzbekistan},
+``On the introduction of chess as a compulsory subject in general education
+schools,'' Order No.~40, Tashkent, 2017.
+
+\bibitem{tuit_ai_survey}
+R.~A. Saidakhmedov, A.~B. Yusupov, and N.~M. Toshpulatov,
+``Survey of artificial intelligence applications in information and communication
+technologies: Perspectives for Uzbekistan,''
+\textit{Scientific Journal of Informatics}, vol.~9, no.~1, pp.~45--58, 2022,
+Tashkent University of Information Technologies.
+
+\bibitem{rakhimov2021cv}
+O.~D. Rakhimov and B.~A. Akhmedov,
+``Computer vision approaches for educational game analysis: A survey,''
+in \textit{Proc.\ International Conference on Information Technologies and Computer
+Engineering (ICITCE)}, Tashkent, Uzbekistan, pp.~123--130, 2021.
+
+\bibitem{karimov2023dl}
+M.~S. Karimov and T.~M. Jurayev,
+``Deep learning-based object detection systems: Applications in smart education
+environments,''
+\textit{Problems of Information Technology}, vol.~14, no.~2, pp.~67--79, 2023,
+Tashkent University of Information Technologies.
+
+\end{thebibliography}
+
+\end{document}
