@@ -1,0 +1,29 @@
+# Git
+.git
+.gitignore
+
+# Python cache
+**/__pycache__
+**/*.pyc
+**/*.pyo
+.pytest_cache
+
+# Virtual envs
+.venv
+venv
+*.egg-info
+
+# Frontend build artifacts (built inside Docker)
+frontend/node_modules
+frontend/.next
+
+# Dev files
+*.log
+*.tmp
+report/
+tests/
+notebooks/
+assets/
+
+# Saved game logs
+games/*.jsonl

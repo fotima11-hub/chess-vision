@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environment
+.venv/
+venv/
+
+# Data (large files)
+data/
+
+# Models (except pretrained chesscam)
+models/occupancy.onnx
+models/piece.onnx
+models/checkpoints/
+models/*.data
+models/piece_classes.json
+
+# Profiles and game history
+profiles/
+games/
+
+# Temp images
+*.jpg
+game.pgn
+training.log
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+
+# Environment
+.env
+
+# Local board calibration (per-user, per-setup)
+corners.json
+node_modules/
+frontend/node_modules/
+.next/
+*.log
+*.node

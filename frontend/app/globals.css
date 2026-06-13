@@ -1,0 +1,26 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+
+html {
+  min-height: 100%;
+}
+
+body {
+  min-height: 100%;
+  background: radial-gradient(circle at 20% 15%, rgba(56,189,248,0.14), transparent 28%),
+              radial-gradient(circle at 80% 20%, rgba(168,85,247,0.12), transparent 22%),
+              linear-gradient(180deg, #020617 0%, #0b1224 45%, #111827 100%);
+  color: #f8fafc;
+  font-family: 'Inter', system-ui, sans-serif;
+  overflow: hidden;
+}
+
+/* scrollbar */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: #1f2937; }
+::-webkit-scrollbar-thumb { background: #374151; border-radius: 2px; }
+
+.move-list { max-height: 160px; overflow-y: auto; }
